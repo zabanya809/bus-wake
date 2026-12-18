@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -177,6 +178,7 @@ class MainActivity : Activity() {
         }
         srow.addView(beepBtn, lp(0, WRAP, 1f, start = dp(8)))
         sound.addView(srow, lp(top = dp(6)))
+        sound.addView(btn("從手機選音樂檔").apply { setOnClickListener { pickFile() } }, lp(top = dp(8)))
         sound.addView(label("震動方式", 15f), lp(top = dp(12)))
         val vrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         Stops.VIBES.forEachIndexed { i, v ->
@@ -368,6 +370,7 @@ class MainActivity : Activity() {
     private fun soundName(): String {
         if (store.beep) return "嗶嗶聲"
         val uri = store.soundUri?.let { Uri.parse(it) } ?: return "手機預設的鬧鐘鈴聲"
+        store.soundTitle?.let { return "$it（手機音檔）" }
         return try {
             RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "自選鈴聲"
         } catch (e: Exception) {
@@ -404,10 +407,43 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun pickFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("audio/*")
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 6)
+        } catch (e: Exception) {
+            say("這支手機打不開檔案選擇器。")
+        }
+    }
+
+    private fun fileName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 6 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) {
+            }
+            store.soundUri = uri.toString()
+            store.soundTitle = fileName(uri)?.substringBeforeLast('.') ?: "自選音檔"
+            store.beep = false
+            renderSound()
+            say("已換成「${store.soundTitle}」，可以按試響一下聽聽看。檔案被刪掉的話會改用手機預設的鬧鐘鈴聲。")
+            return
+        }
         if (requestCode != 5 || resultCode != RESULT_OK || data == null) return
         val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
             data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
@@ -416,6 +452,7 @@ class MainActivity : Activity() {
             data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
         }
         store.soundUri = uri?.toString()
+        store.soundTitle = null
         store.beep = false
         renderSound()
         say("已換成「${soundName()}」，可以按試響一下聽聽看。")

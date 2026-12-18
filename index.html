@@ -98,8 +98,10 @@ ul.note{padding-left:18px;margin:6px 0 0}
  <label for="vol">鈴聲大小：<b id="volV"></b></label>
  <input type="range" id="vol" min="10" max="100" step="10" style="width:100%;margin:6px 0 10px">
  <div class="row seg" id="styles"></div>
+ <div class="row" style="margin-top:10px;align-items:center"><button id="pickFile" type="button">從手機選音樂檔</button><small id="fileName"></small></div>
+ <input type="file" id="fileIn" accept="audio/*" hidden>
  <div class="row" style="margin-top:10px"><button id="test" type="button">試響一下</button></div>
- <small>網頁只能調這頁自己的聲音，手機音量也要開大。</small>
+ <small>網頁只能調這頁自己的聲音，手機音量也要開大。音檔只存在這支手機的這個瀏覽器裡。</small>
 </section>
 
 <section>
@@ -132,7 +134,7 @@ const EXTRA={out:["捷運行天宮站(松江路)"],back:["又一村"]};
 const BUS={"捷運行天宮站(松江路)":"1550A"};
 const MODES=[{k:"500",t:"500 公尺"},{k:"1000",t:"1 公里"},{k:"2000",t:"2 公里"}];
 const BBOX="24.98,121.50,25.18,121.82";
-const STYLES=[{k:"beep",t:"嗶嗶"},{k:"siren",t:"警報"},{k:"bell",t:"鈴鐺"}];
+const STYLES=[{k:"beep",t:"嗶嗶"},{k:"siren",t:"警報"},{k:"bell",t:"鈴鐺"},{k:"file",t:"手機音檔"}];
 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem("w2088."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("w2088."+k,JSON.stringify(v))}catch(e){}}};
@@ -158,7 +160,7 @@ function stopFor(d){const o=override[d];return o&&o.day===today()?o.name:default
 function renderTrips(){
  for(const [d,el] of [["out","outTo"],["back","backTo"]]){const n=stopFor(d);$(el).textContent=(BUS[n]?"搭 "+BUS[n]+"，":"")+"到 "+n+(pos(n)?"":"（待設定）")}
 }
-function renderSound(){$("vol").value=vol;$("volV").textContent=vol+"%";$("styles").innerHTML=STYLES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===style}">${m.t}</button>`).join("")}
+function renderSound(){$("vol").value=vol;$("volV").textContent=vol+"%";$("fileName").textContent=fileLabel?"目前音檔："+fileLabel:"";$("styles").innerHTML=STYLES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===style}">${m.t}</button>`).join("")}
 function renderModes(){$("modes").innerHTML=MODES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===mode}">${m.t}</button>`).join("")}
 
 let map=null,layer=null,destMark=null,meMark=null;
@@ -195,8 +197,21 @@ function update(){
 
 function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch(e){}}
 function tone(type,f0,f1,start,len,peak){const o=actx.createOscillator(),g=actx.createGain();o.type=type;o.frequency.setValueAtTime(f0,start);if(f1!==f0)o.frequency.linearRampToValueAtTime(f1,start+len);g.gain.setValueAtTime(0.0001,start);g.gain.exponentialRampToValueAtTime(peak,start+.02);g.gain.exponentialRampToValueAtTime(0.0001,start+len);o.connect(g).connect(actx.destination);o.start(start);o.stop(start+len+.02)}
+let fileBuf=null,fileSrc=null,fileLabel="";
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("w2088",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbPut(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction("f","readwrite");t.objectStore("f").put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+async function idbGet(k){const d=await idb();return new Promise((res,rej)=>{const q=d.transaction("f").objectStore("f").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+async function loadFile(rec){
+ if(!rec)return;fileLabel=rec.name;
+ try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();fileBuf=await actx.decodeAudioData(rec.buf.slice(0))}catch(e){fileBuf=null;say("這個音檔放不出來，請換一個（mp3、m4a、wav 比較保險）。")}
+ renderSound();
+}
+function playFile(){if(fileSrc)return;const src=actx.createBufferSource(),g=actx.createGain();src.buffer=fileBuf;src.loop=true;g.gain.value=vol/100;src.connect(g).connect(actx.destination);src.start();fileSrc=src}
+function stopFile(){if(fileSrc){try{fileSrc.stop()}catch(e){}fileSrc=null}}
+function preview(){unlockAudio();beep();setTimeout(()=>{if(!ringing)stopFile()},3000)}
 function beep(){
  if(!actx)return;const t=actx.currentTime,pk=Math.max(0.01,0.9*vol/100);
+ if(style==="file"&&fileBuf){playFile();return}
  if(style==="siren"){tone("sawtooth",600,1400,t,.5,pk);tone("sawtooth",1400,600,t+.5,.5,pk)}
  else if(style==="bell"){for(const s of [0,.5]){tone("sine",1046,1046,t+s,.48,pk);tone("sine",1568,1568,t+s,.4,pk*.5)}}
  else{for(let i=0;i<3;i++)tone("square",i%2?1320:880,i%2?1320:880,t+i*.25,.22,pk)}
@@ -205,7 +220,7 @@ function ring(d){
  ringing=true;unlockAudio();$("alarmD").textContent=`${target}，還有 ${fmt(d)}`;$("alarm").classList.add("show");
  const go=()=>{beep();if(navigator.vibrate)navigator.vibrate([600,200,600])};go();beepTimer=setInterval(go,1100);
 }
-function silence(){ringing=false;clearInterval(beepTimer);beepTimer=null;if(navigator.vibrate)navigator.vibrate(0);$("alarm").classList.remove("show")}
+function silence(){ringing=false;stopFile();clearInterval(beepTimer);beepTimer=null;if(navigator.vibrate)navigator.vibrate(0);$("alarm").classList.remove("show")}
 
 async function lockScreen(){
  if(!("wakeLock" in navigator)){$("wl").textContent="不支援，請把自動鎖定調長";return}
@@ -259,11 +274,14 @@ $("learn").addEventListener("click",()=>{if(!last||!target)return;custom[target]
 $("stopBtn").addEventListener("click",()=>stopTrip(false));
 $("wakeBtn").addEventListener("click",()=>{silence();snoozedUntil=Date.now()+60000;say("鬧鈴已停，一分鐘內不再響。下車後記得按「停止追蹤」。")});
 $("modes").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.k;store.set("mode",mode);renderModes();update()});
-$("test").addEventListener("click",()=>{unlockAudio();beep();if(navigator.vibrate)navigator.vibrate([600,200,600]);say(navigator.vibrate?"有聽到聲音、感覺到震動就沒問題。":"有聽到聲音就沒問題（這個瀏覽器不支援震動）。")});
+$("test").addEventListener("click",()=>{preview();if(navigator.vibrate)navigator.vibrate([600,200,600]);say(navigator.vibrate?"有聽到聲音、感覺到震動就沒問題。":"有聽到聲音就沒問題（這個瀏覽器不支援震動）。")});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&watchId!=null&&!wake)lockScreen()});
 
 $("vol").addEventListener("input",e=>{vol=+e.target.value;store.set("vol",vol);renderSound()});
-$("styles").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;style=b.dataset.k;store.set("style",style);renderSound();unlockAudio();beep()});
+$("styles").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.k==="file"&&!fileBuf){$("fileIn").click();return}style=b.dataset.k;store.set("style",style);renderSound();preview()});
+$("pickFile").addEventListener("click",()=>$("fileIn").click());
+$("fileIn").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;const rec={name:f.name.replace(/\.[^.]+$/,""),buf:await f.arrayBuffer()};try{await idbPut("tone",rec)}catch(err){}await loadFile(rec);if(fileBuf){style="file";store.set("style",style);renderSound();say(`已換成「${rec.name}」，可以按試響一下聽聽看。`)}e.target.value=""});
+idbGet("tone").then(loadFile).catch(()=>{});
 renderTrips();renderModes();renderSound();lookupOSM();
 }
 </script>

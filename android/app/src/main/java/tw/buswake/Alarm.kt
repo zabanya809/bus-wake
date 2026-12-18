@@ -45,20 +45,8 @@ object Alarm {
         if (s.beep) {
             startTone()
         } else {
-            val uri = s.soundUri?.let { Uri.parse(it) } ?: defaultUri()
-            try {
-                player = MediaPlayer().apply {
-                    setAudioAttributes(attrs)
-                    setDataSource(ctx, uri!!)
-                    isLooping = true
-                    prepare()
-                    start()
-                }
-            } catch (e: Exception) {
-                player?.release()
-                player = null
-                startTone()
-            }
+            val chosen = s.soundUri?.let { Uri.parse(it) }
+            if (!(chosen != null && play(ctx, chosen)) && !play(ctx, defaultUri())) startTone()
         }
         val pattern = Stops.VIBES.getOrNull(s.vibe)?.second ?: return
         vib = if (Build.VERSION.SDK_INT >= 31) {
@@ -71,6 +59,24 @@ object Alarm {
             @Suppress("DEPRECATION")
             vib?.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
         } catch (e: Exception) {
+        }
+    }
+
+    private fun play(ctx: Context, uri: Uri?): Boolean {
+        if (uri == null) return false
+        return try {
+            player = MediaPlayer().apply {
+                setAudioAttributes(attrs)
+                setDataSource(ctx, uri)
+                isLooping = true
+                prepare()
+                start()
+            }
+            true
+        } catch (e: Exception) {
+            player?.release()
+            player = null
+            false
         }
     }
 
