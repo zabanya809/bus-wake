@@ -23,6 +23,12 @@ object Stops {
     val EXTRA_BACK = listOf("又一村")
     val BUS = mapOf("捷運行天宮站(松江路)" to "1550A")
     val MODES = listOf(500, 1000, 2000)
+    val VIBES = listOf(
+        "長震" to longArrayOf(0, 700, 250, 700, 250),
+        "急促" to longArrayOf(0, 150, 100, 150, 100, 150, 400),
+        "不停" to longArrayOf(0, 2000, 150),
+        "不震" to null
+    )
     const val BBOX = "24.98,121.50,25.18,121.82"
 
     fun pickerList(dir: String) = if (dir == "out") EXTRA_OUT + OUT else EXTRA_BACK + BACK
@@ -54,6 +60,22 @@ class Store(ctx: Context) {
     var mode: Int
         get() = p.getInt("mode", 1000)
         set(v) = p.edit().putInt("mode", v).apply()
+
+    var volume: Int
+        get() = p.getInt("volume", 100)
+        set(v) = p.edit().putInt("volume", v).apply()
+
+    var soundUri: String?
+        get() = p.getString("soundUri", null)
+        set(v) = p.edit().putString("soundUri", v).apply()
+
+    var beep: Boolean
+        get() = p.getBoolean("beep", false)
+        set(v) = p.edit().putBoolean("beep", v).apply()
+
+    var vibe: Int
+        get() = p.getInt("vibe", 0)
+        set(v) = p.edit().putInt("vibe", v).apply()
 
     var osmTried: Long
         get() = p.getLong("osmTried", 0L)

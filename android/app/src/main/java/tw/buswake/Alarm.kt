@@ -6,12 +6,14 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlin.math.max
 
 object Alarm {
     private var player: MediaPlayer? = null
@@ -26,32 +28,39 @@ object Alarm {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    fun start(ctx: Context, loud: Boolean) {
+    fun defaultUri(): Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+
+    fun start(ctx: Context) {
         stop(ctx)
+        val s = Store(ctx)
         val am = ctx.getSystemService(AudioManager::class.java)
-        if (loud) {
-            try {
-                savedVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-            } catch (e: Exception) {
-                savedVol = -1
-            }
-        }
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(attrs)
-                setDataSource(ctx, uri!!)
-                isLooping = true
-                prepare()
-                start()
-            }
+            savedVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val top = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, max(1, (top * s.volume + 50) / 100), 0)
         } catch (e: Exception) {
-            player?.release()
-            player = null
-            startTone()
+            savedVol = -1
         }
+        if (s.beep) {
+            startTone()
+        } else {
+            val uri = s.soundUri?.let { Uri.parse(it) } ?: defaultUri()
+            try {
+                player = MediaPlayer().apply {
+                    setAudioAttributes(attrs)
+                    setDataSource(ctx, uri!!)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+            } catch (e: Exception) {
+                player?.release()
+                player = null
+                startTone()
+            }
+        }
+        val pattern = Stops.VIBES.getOrNull(s.vibe)?.second ?: return
         vib = if (Build.VERSION.SDK_INT >= 31) {
             ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
@@ -60,7 +69,7 @@ object Alarm {
         }
         try {
             @Suppress("DEPRECATION")
-            vib?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 250, 700, 250), 0), attrs)
+            vib?.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
         } catch (e: Exception) {
         }
     }

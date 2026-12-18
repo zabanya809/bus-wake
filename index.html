@@ -91,7 +91,15 @@ ul.note{padding-left:18px;margin:6px 0 0}
 <section>
  <h2>提早多少叫我</h2>
  <div class="row seg" id="modes"></div>
+</section>
+
+<section>
+ <h2>鈴聲</h2>
+ <label for="vol">鈴聲大小：<b id="volV"></b></label>
+ <input type="range" id="vol" min="10" max="100" step="10" style="width:100%;margin:6px 0 10px">
+ <div class="row seg" id="styles"></div>
  <div class="row" style="margin-top:10px"><button id="test" type="button">試響一下</button></div>
+ <small>網頁只能調這頁自己的聲音，手機音量也要開大。</small>
 </section>
 
 <section>
@@ -124,12 +132,15 @@ const EXTRA={out:["捷運行天宮站(松江路)"],back:["又一村"]};
 const BUS={"捷運行天宮站(松江路)":"1550A"};
 const MODES=[{k:"500",t:"500 公尺"},{k:"1000",t:"1 公里"},{k:"2000",t:"2 公里"}];
 const BBOX="24.98,121.50,25.18,121.82";
+const STYLES=[{k:"beep",t:"嗶嗶"},{k:"siren",t:"警報"},{k:"bell",t:"鈴鐺"}];
 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem("w2088."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("w2088."+k,JSON.stringify(v))}catch(e){}}};
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
 
 let mode=store.get("mode","1000");
+let vol=store.get("vol",100);
+let style=store.get("style","beep");
 let learned=store.get("learned",{});
 let found=store.get("osm",{});
 let custom=store.get("custom",{});
@@ -147,6 +158,7 @@ function stopFor(d){const o=override[d];return o&&o.day===today()?o.name:default
 function renderTrips(){
  for(const [d,el] of [["out","outTo"],["back","backTo"]]){const n=stopFor(d);$(el).textContent=(BUS[n]?"搭 "+BUS[n]+"，":"")+"到 "+n+(pos(n)?"":"（待設定）")}
 }
+function renderSound(){$("vol").value=vol;$("volV").textContent=vol+"%";$("styles").innerHTML=STYLES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===style}">${m.t}</button>`).join("")}
 function renderModes(){$("modes").innerHTML=MODES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===mode}">${m.t}</button>`).join("")}
 
 let map=null,layer=null,destMark=null,meMark=null;
@@ -182,9 +194,12 @@ function update(){
 }
 
 function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch(e){}}
+function tone(type,f0,f1,start,len,peak){const o=actx.createOscillator(),g=actx.createGain();o.type=type;o.frequency.setValueAtTime(f0,start);if(f1!==f0)o.frequency.linearRampToValueAtTime(f1,start+len);g.gain.setValueAtTime(0.0001,start);g.gain.exponentialRampToValueAtTime(peak,start+.02);g.gain.exponentialRampToValueAtTime(0.0001,start+len);o.connect(g).connect(actx.destination);o.start(start);o.stop(start+len+.02)}
 function beep(){
- if(!actx)return;const t=actx.currentTime;
- for(let i=0;i<3;i++){const o=actx.createOscillator(),g=actx.createGain();o.type="square";o.frequency.value=i%2?1320:880;g.gain.setValueAtTime(0.0001,t+i*.25);g.gain.exponentialRampToValueAtTime(0.9,t+i*.25+.02);g.gain.exponentialRampToValueAtTime(0.0001,t+i*.25+.22);o.connect(g).connect(actx.destination);o.start(t+i*.25);o.stop(t+i*.25+.24)}
+ if(!actx)return;const t=actx.currentTime,pk=Math.max(0.01,0.9*vol/100);
+ if(style==="siren"){tone("sawtooth",600,1400,t,.5,pk);tone("sawtooth",1400,600,t+.5,.5,pk)}
+ else if(style==="bell"){for(const s of [0,.5]){tone("sine",1046,1046,t+s,.48,pk);tone("sine",1568,1568,t+s,.4,pk*.5)}}
+ else{for(let i=0;i<3;i++)tone("square",i%2?1320:880,i%2?1320:880,t+i*.25,.22,pk)}
 }
 function ring(d){
  ringing=true;unlockAudio();$("alarmD").textContent=`${target}，還有 ${fmt(d)}`;$("alarm").classList.add("show");
@@ -247,7 +262,9 @@ $("modes").addEventListener("click",e=>{const b=e.target.closest("button");if(!b
 $("test").addEventListener("click",()=>{unlockAudio();beep();if(navigator.vibrate)navigator.vibrate([600,200,600]);say(navigator.vibrate?"有聽到聲音、感覺到震動就沒問題。":"有聽到聲音就沒問題（這個瀏覽器不支援震動）。")});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&watchId!=null&&!wake)lockScreen()});
 
-renderTrips();renderModes();lookupOSM();
+$("vol").addEventListener("input",e=>{vol=+e.target.value;store.set("vol",vol);renderSound()});
+$("styles").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;style=b.dataset.k;store.set("style",style);renderSound();unlockAudio();beep()});
+renderTrips();renderModes();renderSound();lookupOSM();
 }
 </script>
 </body>

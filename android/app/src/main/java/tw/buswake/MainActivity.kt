@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -36,6 +38,10 @@ class MainActivity : Activity() {
     private lateinit var fsiBtn: View
     private lateinit var notifBtn: View
     private val modeBtns = ArrayList<Pair<Int, TextView>>()
+    private val vibeBtns = ArrayList<TextView>()
+    private lateinit var volLabel: TextView
+    private lateinit var soundLabel: TextView
+    private lateinit var beepBtn: TextView
     private var pendingDir: String? = null
     private var resumed = false
     private val h = Handler(Looper.getMainLooper())
@@ -58,6 +64,7 @@ class MainActivity : Activity() {
         TrackService.listeners.add(listener)
         renderTrips()
         renderModes()
+        renderSound()
         renderFixes()
         render()
     }
@@ -138,15 +145,60 @@ class MainActivity : Activity() {
             row.addView(b, lp(0, WRAP, 1f, start = if (i == 0) 0 else dp(8)))
         }
         modes.addView(row, lp(top = dp(10)))
-        modes.addView(btn("試響一下").apply { setOnClickListener { testRing() } }, lp(top = dp(10)))
         col.addView(modes, lp(top = dp(12)))
+
+        val sound = card()
+        sound.addView(label("鈴聲", 18f, bold = true))
+        volLabel = label("", 15f)
+        sound.addView(volLabel, lp(top = dp(8)))
+        sound.addView(SeekBar(this).apply {
+            max = 9
+            progress = (store.volume / 10 - 1).coerceIn(0, 9)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        store.volume = (value + 1) * 10
+                        renderSound()
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }, lp(top = dp(4)))
+        soundLabel = label("", 15f)
+        sound.addView(soundLabel, lp(top = dp(12)))
+        val srow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        srow.addView(btn("選鈴聲").apply { setOnClickListener { pickSound() } }, lp(0, WRAP, 1f))
+        beepBtn = btn("用嗶嗶聲").apply {
+            setOnClickListener {
+                store.beep = true
+                renderSound()
+            }
+        }
+        srow.addView(beepBtn, lp(0, WRAP, 1f, start = dp(8)))
+        sound.addView(srow, lp(top = dp(6)))
+        sound.addView(label("震動方式", 15f), lp(top = dp(12)))
+        val vrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        Stops.VIBES.forEachIndexed { i, v ->
+            val b = btn(v.first, size = 14f).apply {
+                setOnClickListener {
+                    store.vibe = i
+                    renderSound()
+                }
+            }
+            vibeBtns.add(b)
+            vrow.addView(b, lp(0, WRAP, 1f, start = if (i == 0) 0 else dp(6)))
+        }
+        sound.addView(vrow, lp(top = dp(6)))
+        sound.addView(btn("試響一下").apply { setOnClickListener { testRing() } }, lp(top = dp(12)))
+        col.addView(sound, lp(top = dp(12)))
 
         val notes = card()
         notes.addView(label("使用前要知道", 18f, bold = true))
         notes.addView(label(
             "• 預設：去程搭 2088 到聯合報；週五去程搭泰樂客運 1550A 到捷運行天宮站(松江路)；回程到又一村。按「換下車站」可以改，改的只算當天。\n" +
                 "• 按了去程或回程才會開始定位，沒按就完全不會追蹤。追蹤時通知列會一直有一則「往…」，按它的「停止追蹤」也能關掉。\n" +
-                "• 叫醒時會把鬧鐘音量暫時開到最大，用的是鬧鐘音量，所以手機靜音也會響。按「我醒了」停一分鐘，下車後記得停止追蹤。追蹤最多 3 小時會自己停。\n" +
+                "• 叫醒時會把鬧鐘音量暫時調到你設的鈴聲大小（預設最大），用的是鬧鐘音量，所以手機靜音也會響。按「我醒了」停一分鐘，下車後記得停止追蹤。追蹤最多 3 小時會自己停。\n" +
                 "• 又一村的位置是從地圖查的，不準的話可以在「換下車站」的地圖上點一下，或到站時按「記下這裡」改掉。\n" +
                 "• 1550A 下國道後第一站是民權松江路口，下一站就是行天宮，建議週五設 1 公里以上。",
             14f, C.MUTE
@@ -304,9 +356,69 @@ class MainActivity : Activity() {
     }
 
     private fun testRing() {
-        Alarm.start(this, false)
-        h.postDelayed({ Alarm.stop(this) }, 2500)
-        say("有聽到聲音、感覺到震動就沒問題。真的叫醒時會把鬧鐘音量開到最大。")
+        if (TrackService.ringing) return
+        h.removeCallbacks(stopTest)
+        Alarm.start(this)
+        h.postDelayed(stopTest, 3000)
+        say("這就是叫醒你時的聲音和大小。")
+    }
+
+    private val stopTest = Runnable { if (!TrackService.ringing) Alarm.stop(this) }
+
+    private fun soundName(): String {
+        if (store.beep) return "嗶嗶聲"
+        val uri = store.soundUri?.let { Uri.parse(it) } ?: return "手機預設的鬧鐘鈴聲"
+        return try {
+            RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "自選鈴聲"
+        } catch (e: Exception) {
+            "自選鈴聲"
+        }
+    }
+
+    private fun renderSound() {
+        volLabel.text = "鈴聲大小：${store.volume}%"
+        soundLabel.text = "鈴聲：" + soundName()
+        val b = store.beep
+        beepBtn.background = round(if (b) C.ACC else C.BG, 10, if (b) null else C.LINE)
+        beepBtn.setTextColor(if (b) C.CARD else C.INK)
+        vibeBtns.forEachIndexed { i, v ->
+            val on = i == store.vibe
+            v.background = round(if (on) C.ACC else C.BG, 10, if (on) null else C.LINE)
+            v.setTextColor(if (on) C.CARD else C.INK)
+        }
+    }
+
+    private fun pickSound() {
+        val cur = store.soundUri?.let { Uri.parse(it) } ?: Alarm.defaultUri()
+        val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "選叫醒鈴聲")
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 5)
+        } catch (e: Exception) {
+            say("這支手機打不開鈴聲清單，可以改用嗶嗶聲。")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 5 || resultCode != RESULT_OK || data == null) return
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        store.soundUri = uri?.toString()
+        store.beep = false
+        renderSound()
+        say("已換成「${soundName()}」，可以按試響一下聽聽看。")
     }
 
     private fun openPicker(dir: String) {

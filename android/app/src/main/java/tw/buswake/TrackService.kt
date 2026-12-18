@@ -180,7 +180,7 @@ class TrackService : Service(), LocationListener {
 
     private fun ring() {
         ringing = true
-        Alarm.start(this, true)
+        Alarm.start(this)
         val full = PendingIntent.getActivity(
             this, 10,
             Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
