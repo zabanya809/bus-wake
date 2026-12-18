@@ -1,0 +1,103 @@
+package tw.buswake
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+
+object Alarm {
+    private var player: MediaPlayer? = null
+    private var tone: ToneGenerator? = null
+    private var toneLoop: Runnable? = null
+    private var vib: Vibrator? = null
+    private var savedVol = -1
+    private val h = Handler(Looper.getMainLooper())
+
+    private val attrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    fun start(ctx: Context, loud: Boolean) {
+        stop(ctx)
+        val am = ctx.getSystemService(AudioManager::class.java)
+        if (loud) {
+            try {
+                savedVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+            } catch (e: Exception) {
+                savedVol = -1
+            }
+        }
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        try {
+            player = MediaPlayer().apply {
+                setAudioAttributes(attrs)
+                setDataSource(ctx, uri!!)
+                isLooping = true
+                prepare()
+                start()
+            }
+        } catch (e: Exception) {
+            player?.release()
+            player = null
+            startTone()
+        }
+        vib = if (Build.VERSION.SDK_INT >= 31) {
+            ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Vibrator::class.java)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            vib?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 250, 700, 250), 0), attrs)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun startTone() {
+        try {
+            tone = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
+            val r = object : Runnable {
+                override fun run() {
+                    tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800)
+                    h.postDelayed(this, 1000)
+                }
+            }
+            toneLoop = r
+            r.run()
+        } catch (e: Exception) {
+        }
+    }
+
+    fun stop(ctx: Context) {
+        player?.let {
+            try { it.stop() } catch (e: Exception) { }
+            it.release()
+        }
+        player = null
+        toneLoop?.let { h.removeCallbacks(it) }
+        toneLoop = null
+        tone?.release()
+        tone = null
+        vib?.cancel()
+        vib = null
+        if (savedVol >= 0) {
+            try {
+                ctx.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, savedVol, 0)
+            } catch (e: Exception) {
+            }
+            savedVol = -1
+        }
+    }
+}

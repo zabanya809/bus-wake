@@ -18,3 +18,11 @@
 - 「換下車站」可以改今天的下車站，也能在地圖上點位置。
 - 又一村第一次要自己設位置：在地圖上點一下，或到站時按「我現在就在下車站，記下這裡」。
 - 可以先按「試響一下」確認聲音。
+
+## Android App
+
+`android/` 是同一個功能的 Android App，螢幕關著、切去別的 App 也會繼續追蹤。
+
+- 下載：https://github.com/zabanya809/bus-wake/releases/latest/download/bus-wake.apk
+- 每次改 `android/` 推上 main，GitHub Actions 會自動打包新的 APK 放到 Releases。
+- App 用固定的簽章（`android/app/buswake.keystore`），新版可以直接蓋過舊版安裝，設定不會不見。
