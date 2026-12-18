@@ -73,6 +73,10 @@ class Store(ctx: Context) {
         get() = p.getString("soundTitle", null)
         set(v) = p.edit().putString("soundTitle", v).apply()
 
+    var vibeOnly: Boolean
+        get() = p.getBoolean("vibeOnly", false)
+        set(v) = p.edit().putBoolean("vibeOnly", v).apply()
+
     var beep: Boolean
         get() = p.getBoolean("beep", false)
         set(v) = p.edit().putBoolean("beep", v).apply()

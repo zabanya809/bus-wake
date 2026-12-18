@@ -34,21 +34,24 @@ object Alarm {
     fun start(ctx: Context) {
         stop(ctx)
         val s = Store(ctx)
-        val am = ctx.getSystemService(AudioManager::class.java)
-        try {
-            savedVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            val top = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            am.setStreamVolume(AudioManager.STREAM_ALARM, max(1, (top * s.volume + 50) / 100), 0)
-        } catch (e: Exception) {
-            savedVol = -1
+        if (!s.vibeOnly) {
+            val am = ctx.getSystemService(AudioManager::class.java)
+            try {
+                savedVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                val top = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, max(1, (top * s.volume + 50) / 100), 0)
+            } catch (e: Exception) {
+                savedVol = -1
+            }
+            if (s.beep) {
+                startTone()
+            } else {
+                val chosen = s.soundUri?.let { Uri.parse(it) }
+                if (!(chosen != null && play(ctx, chosen)) && !play(ctx, defaultUri())) startTone()
+            }
         }
-        if (s.beep) {
-            startTone()
-        } else {
-            val chosen = s.soundUri?.let { Uri.parse(it) }
-            if (!(chosen != null && play(ctx, chosen)) && !play(ctx, defaultUri())) startTone()
-        }
-        val pattern = Stops.VIBES.getOrNull(s.vibe)?.second ?: return
+        val pattern = Stops.VIBES.getOrNull(s.vibe)?.second
+            ?: if (s.vibeOnly) Stops.VIBES[0].second!! else return
         vib = if (Build.VERSION.SDK_INT >= 31) {
             ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {

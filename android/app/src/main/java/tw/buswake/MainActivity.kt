@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var volLabel: TextView
     private lateinit var soundLabel: TextView
     private lateinit var beepBtn: TextView
+    private lateinit var vibeOnlyBtn: TextView
     private var pendingDir: String? = null
     private var resumed = false
     private val h = Handler(Looper.getMainLooper())
@@ -173,19 +174,33 @@ class MainActivity : Activity() {
         beepBtn = btn("用嗶嗶聲").apply {
             setOnClickListener {
                 store.beep = true
+                store.vibeOnly = false
                 renderSound()
             }
         }
         srow.addView(beepBtn, lp(0, WRAP, 1f, start = dp(8)))
         sound.addView(srow, lp(top = dp(6)))
         sound.addView(btn("從手機選音樂檔").apply { setOnClickListener { pickFile() } }, lp(top = dp(8)))
+        vibeOnlyBtn = btn("只震動（不響）").apply {
+            setOnClickListener {
+                store.vibeOnly = !store.vibeOnly
+                if (store.vibeOnly && Stops.VIBES[store.vibe].second == null) store.vibe = 0
+                renderSound()
+                say(if (store.vibeOnly) "已改成只震動，叫醒時不會響。" else "已恢復響鈴加震動。")
+            }
+        }
+        sound.addView(vibeOnlyBtn, lp(top = dp(8)))
         sound.addView(label("震動方式", 15f), lp(top = dp(12)))
         val vrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         Stops.VIBES.forEachIndexed { i, v ->
             val b = btn(v.first, size = 14f).apply {
                 setOnClickListener {
-                    store.vibe = i
-                    renderSound()
+                    if (store.vibeOnly && v.second == null) {
+                        say("只震動時不能選不震，不然叫醒時會完全沒有聲音和震動。")
+                    } else {
+                        store.vibe = i
+                        renderSound()
+                    }
                 }
             }
             vibeBtns.add(b)
@@ -362,12 +377,13 @@ class MainActivity : Activity() {
         h.removeCallbacks(stopTest)
         Alarm.start(this)
         h.postDelayed(stopTest, 3000)
-        say("這就是叫醒你時的聲音和大小。")
+        say(if (store.vibeOnly) "這就是叫醒你時的震動。" else "這就是叫醒你時的聲音和大小。")
     }
 
     private val stopTest = Runnable { if (!TrackService.ringing) Alarm.stop(this) }
 
     private fun soundName(): String {
+        if (store.vibeOnly) return "不響（只震動）"
         if (store.beep) return "嗶嗶聲"
         val uri = store.soundUri?.let { Uri.parse(it) } ?: return "手機預設的鬧鐘鈴聲"
         store.soundTitle?.let { return "$it（手機音檔）" }
@@ -381,9 +397,12 @@ class MainActivity : Activity() {
     private fun renderSound() {
         volLabel.text = "鈴聲大小：${store.volume}%"
         soundLabel.text = "鈴聲：" + soundName()
-        val b = store.beep
+        val b = store.beep && !store.vibeOnly
         beepBtn.background = round(if (b) C.ACC else C.BG, 10, if (b) null else C.LINE)
         beepBtn.setTextColor(if (b) C.CARD else C.INK)
+        val vo = store.vibeOnly
+        vibeOnlyBtn.background = round(if (vo) C.ACC else C.BG, 10, if (vo) null else C.LINE)
+        vibeOnlyBtn.setTextColor(if (vo) C.CARD else C.INK)
         vibeBtns.forEachIndexed { i, v ->
             val on = i == store.vibe
             v.background = round(if (on) C.ACC else C.BG, 10, if (on) null else C.LINE)
@@ -440,6 +459,7 @@ class MainActivity : Activity() {
             store.soundUri = uri.toString()
             store.soundTitle = fileName(uri)?.substringBeforeLast('.') ?: "自選音檔"
             store.beep = false
+            store.vibeOnly = false
             renderSound()
             say("已換成「${store.soundTitle}」，可以按試響一下聽聽看。檔案被刪掉的話會改用手機預設的鬧鐘鈴聲。")
             return
@@ -454,6 +474,7 @@ class MainActivity : Activity() {
         store.soundUri = uri?.toString()
         store.soundTitle = null
         store.beep = false
+        store.vibeOnly = false
         renderSound()
         say("已換成「${soundName()}」，可以按試響一下聽聽看。")
     }

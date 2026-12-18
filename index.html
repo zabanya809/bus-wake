@@ -135,6 +135,7 @@ const BUS={"捷運行天宮站(松江路)":"1550A"};
 const MODES=[{k:"500",t:"500 公尺"},{k:"1000",t:"1 公里"},{k:"2000",t:"2 公里"}];
 const BBOX="24.98,121.50,25.18,121.82";
 const STYLES=[{k:"beep",t:"嗶嗶"},{k:"siren",t:"警報"},{k:"bell",t:"鈴鐺"},{k:"file",t:"手機音檔"}];
+if(navigator.vibrate)STYLES.push({k:"vibe",t:"只震動"});
 
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem("w2088."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("w2088."+k,JSON.stringify(v))}catch(e){}}};
@@ -143,6 +144,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+
 let mode=store.get("mode","1000");
 let vol=store.get("vol",100);
 let style=store.get("style","beep");
+if(style==="vibe"&&!navigator.vibrate)style="beep";
 let learned=store.get("learned",{});
 let found=store.get("osm",{});
 let custom=store.get("custom",{});
@@ -211,6 +213,7 @@ function stopFile(){if(fileSrc){try{fileSrc.stop()}catch(e){}fileSrc=null}}
 function preview(){unlockAudio();beep();setTimeout(()=>{if(!ringing)stopFile()},3000)}
 function beep(){
  if(!actx)return;const t=actx.currentTime,pk=Math.max(0.01,0.9*vol/100);
+ if(style==="vibe")return;
  if(style==="file"&&fileBuf){playFile();return}
  if(style==="siren"){tone("sawtooth",600,1400,t,.5,pk);tone("sawtooth",1400,600,t+.5,.5,pk)}
  else if(style==="bell"){for(const s of [0,.5]){tone("sine",1046,1046,t+s,.48,pk);tone("sine",1568,1568,t+s,.4,pk*.5)}}
