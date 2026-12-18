@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公車叫醒我</title>
+<meta name="description" content="搭公車時用手機定位追蹤，快到下車站時響鈴加震動把你叫醒。">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef4f6,#0c1418);--card:light-dark(#ffffff,#15232a);--ink:light-dark(#0c1418,#e8f1f3);--mute:light-dark(#4d6169,#93a8b0);--line:light-dark(#cfdde2,#24363e);--acc:#1590a3;--acc2:#2f6fd6;--hot:#ff4d3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow-x:clip}
+main{max-width:720px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:32px;line-height:1.05;margin:6px 0 4px}
+.sub{color:var(--mute);margin:0 0 14px}
+.trips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.trip{display:flex;flex-direction:column;gap:6px}
+.trip>button{min-height:150px;font-size:34px;font-weight:800;border:0;border-radius:18px;color:#fff;background:var(--acc)}
+.trip:nth-child(2)>button{background:var(--acc2)}
+.trip>button span{display:block;font-size:16px;font-weight:600;opacity:.92;margin-top:6px}
+.trip a{color:var(--mute);font-size:15px;text-align:center;padding:10px;cursor:pointer;text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+h2{font-size:18px;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,input{font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;padding:8px 14px}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.seg button{flex:1}
+.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+#track{display:none}
+#track.on{display:block}
+.big{font-size:50px;font-weight:800;line-height:1.05;margin:4px 0}
+.stat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.stat div{color:var(--mute);font-size:14px}.stat b{display:block;color:var(--ink);font-size:17px}
+#stopBtn{width:100%;font-size:20px;min-height:60px;margin-top:12px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#map{height:40vh;min-height:240px;border-radius:12px;border:1px solid var(--line);margin-top:8px}
+input[type=search]{width:100%;margin-bottom:8px}
+#stops{list-style:none;margin:0;padding:0;max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px}
+#stops li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;min-height:48px}
+#stops li:last-child{border-bottom:0}
+#stops li[aria-selected=true]{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.tag{font-size:13px;color:var(--mute);white-space:nowrap}.tag.no{color:var(--hot)}
+small,.note{color:var(--mute);font-size:14px}
+ul.note{padding-left:18px;margin:6px 0 0}
+#msg{min-height:1.5em}
+#alarm{position:fixed;inset:0;background:var(--hot);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center;z-index:2000}
+#alarm.show{display:flex;animation:flash 1s steps(2) infinite}
+#alarm h2{font-size:40px;line-height:1.1;margin:0}
+#alarm button{font-size:28px;min-height:96px;width:min(90vw,420px);background:#fff;color:#c0261a;border:0}
+@keyframes flash{50%{background:#b3170c}}
+@media (prefers-reduced-motion:reduce){#alarm.show{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>公車叫醒我</h1>
+<p class="sub">今天有搭車再按。按下去就開始追蹤，快到站時一直響、一直震，直到你按「我醒了」。</p>
+
+<div class="trips">
+ <div class="trip"><button type="button" id="goOut">去程<span id="outTo"></span></button><a role="button" tabindex="0" data-pick="out">換下車站</a></div>
+ <div class="trip"><button type="button" id="goBack">回程<span id="backTo"></span></button><a role="button" tabindex="0" data-pick="back">換下車站</a></div>
+</div>
+<p class="note" id="msg" aria-live="polite"></p>
+
+<section id="track" aria-live="polite">
+ <div>往 <b id="dest">—</b></div>
+ <div class="big" id="dist">定位中…</div>
+ <div class="stat">
+  <div>最近的 2088 站牌<b id="near">—</b></div>
+  <div>定位精準度<b id="acc">—</b></div>
+  <div>時速<b id="spd">—</b></div>
+  <div>螢幕常亮<b id="wl">—</b></div>
+ </div>
+ <button id="stopBtn" type="button">停止追蹤</button>
+ <div class="row" style="margin-top:10px"><button id="learn" type="button">我現在就在下車站，記下這裡</button></div>
+</section>
+
+<section id="picker" hidden>
+ <h2 id="pickT">換下車站</h2>
+ <input type="search" id="q" placeholder="搜尋站名" aria-label="搜尋站名">
+ <ul id="stops" role="listbox" aria-label="下車站"></ul>
+ <div id="map" role="application" aria-label="地圖，點一下可設成下車點"></div>
+ <small id="mapHint">也可以直接點地圖，把那裡設成下車點。</small>
+ <div class="row" style="margin-top:10px">
+  <button id="here" type="button">用我現在的位置</button>
+  <button id="reset" type="button">恢復預設</button>
+  <button id="closePick" type="button">完成</button>
+ </div>
+</section>
+
+<section>
+ <h2>提早多少叫我</h2>
+ <div class="row seg" id="modes"></div>
+ <div class="row" style="margin-top:10px"><button id="test" type="button">試響一下</button></div>
+</section>
+
+<section>
+ <h2>使用前要知道</h2>
+ <ul class="note">
+  <li>預設：去程搭 2088 到聯合報；週五去程搭泰樂客運 1550A（6:40 從基隆轉運站發車）到捷運行天宮站(松江路)；回程到又一村。按「換下車站」可以改，改的只算當天。</li>
+  <li>追蹤時這個網頁要開著、螢幕要亮著。鎖螢幕或切到別的 App，手機會暫停定位，就叫不醒你。可以把亮度調低。</li>
+  <li>iPhone 的 Safari 不支援震動，只會響鈴，記得關掉靜音、音量開大。Android 會響鈴加震動。</li>
+  <li>第一次按去程或回程時，手機會問能不能用位置，請按允許。</li>
+  <li>網頁是用定位直接算你和下車站的距離，所以搭 2088 或 1550A 都能用。1550A 下國道後第一站是民權松江路口，下一站就是行天宮，建議週五設 1 公里以上。又一村還沒有座標：第一次請在「換下車站」的地圖上點一下，或到站時按「記下這裡」。</li>
+ </ul>
+</section>
+</main>
+
+<div id="alarm" role="alertdialog" aria-labelledby="alarmT">
+ <h2 id="alarmT">快到站了！</h2>
+ <div id="alarmD" style="font-size:22px"></div>
+ <button id="wakeBtn" type="button">我醒了</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const KNOWN={"市府轉運站":[25.0407748,121.5650189],"聯合報":[25.0410798,121.5623559],"捷運行天宮站(松江路)":[25.0594133,121.5331615]};
+const R2088={
+ out:["基隆女中","義九路口","義七路口","義六路口","義四路口","義二路口","仁二路(二信循環站)","潭美公園","聯合報","市府轉運站"],
+ back:["市府轉運站","潭美公園","電力公司(廟口夜市)","愛六路口","劉銘傳路口","愛九路口","仁一路27號","月眉路口","基隆女中"]
+};
+const EXTRA={out:["捷運行天宮站(松江路)"],back:["又一村"]};
+const BUS={"捷運行天宮站(松江路)":"1550A"};
+const MODES=[{k:"500",t:"500 公尺"},{k:"1000",t:"1 公里"},{k:"2000",t:"2 公里"}];
+const BBOX="24.98,121.50,25.18,121.82";
+
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem("w2088."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("w2088."+k,JSON.stringify(v))}catch(e){}}};
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
+
+let mode=store.get("mode","1000");
+let learned=store.get("learned",{});
+let found=store.get("osm",{});
+let custom=store.get("custom",{});
+let override=store.get("override",{});
+let watchId=null,wake=null,last=null,ringing=false,snoozedUntil=0,actx=null,beepTimer=null,trip=null,target=null,pickDir=null;
+
+const pos=n=>custom[n]||learned[n]||KNOWN[n]||found[n]||null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const say=t=>{$("msg").textContent=t};
+function dist(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLa=r(b[0]-a[0]),dLo=r(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const fmt=m=>m>=1000?(m/1000).toFixed(m>=10000?0:1)+" 公里":Math.round(m)+" 公尺";
+
+function defaultStop(d){return d==="out"?(new Date().getDay()===5?"捷運行天宮站(松江路)":"聯合報"):"又一村"}
+function stopFor(d){const o=override[d];return o&&o.day===today()?o.name:defaultStop(d)}
+function renderTrips(){
+ for(const [d,el] of [["out","outTo"],["back","backTo"]]){const n=stopFor(d);$(el).textContent=(BUS[n]?"搭 "+BUS[n]+"，":"")+"到 "+n+(pos(n)?"":"（待設定）")}
+}
+function renderModes(){$("modes").innerHTML=MODES.map(m=>`<button type="button" data-k="${m.k}" aria-pressed="${m.k===mode}">${m.t}</button>`).join("")}
+
+let map=null,layer=null,destMark=null,meMark=null;
+function ensureMap(){
+ if(map||!window.L){if(!window.L){$("map").textContent="地圖載入失敗（需要網路）。";$("mapHint").hidden=true}return}
+ map=L.map("map").setView([25.09,121.66],11);
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+ layer=L.layerGroup().addTo(map);
+ map.on("click",e=>{const n=stopFor(pickDir);custom[n]=[e.latlng.lat,e.latlng.lng];store.set("custom",custom);say(`已把「${n}」設在你點的位置。`);renderPicker()});
+}
+function pickerList(){return [...EXTRA[pickDir],...R2088[pickDir]]}
+function renderPicker(){
+ const q=$("q").value.trim(),cur=stopFor(pickDir);
+ $("pickT").textContent=(pickDir==="out"?"去程":"回程")+"下車站（今天）";
+ $("stops").innerHTML=pickerList().filter(n=>!q||n.includes(q)).map(n=>{const p=pos(n);return `<li role="option" data-n="${esc(n)}" aria-selected="${n===cur}"><span>${esc(n)}</span><span class="tag ${p?"":"no"}">${p?(custom[n]||learned[n]?"你設的位置":"有座標"):"缺座標，點地圖設定"}</span></li>`}).join("")||"<li>找不到這個站名</li>";
+ if(!layer)return;layer.clearLayers();
+ for(const n of pickerList()){const p=pos(n);if(!p)continue;const sel=n===cur;L.circleMarker(p,{radius:sel?12:7,color:sel?"#ff4d3d":"#1590a3",weight:sel?4:2,fillOpacity:.5}).bindTooltip(n).addTo(layer)}
+ const p=pos(cur);if(p)map.setView(p,15);
+ renderTrips();
+}
+function openPicker(d){pickDir=d;$("picker").hidden=false;ensureMap();$("q").value="";renderPicker();if(map)setTimeout(()=>map.invalidateSize(),50);$("picker").scrollIntoView({behavior:"smooth"})}
+
+function nearest(here){let b=null;for(const n of [...new Set([...R2088.out,...R2088.back])]){const p=pos(n);if(!p)continue;const d=dist(here,p);if(!b||d<b.d)b={n,d}}return b}
+function update(){
+ if(!last||!target)return;
+ const here=[last.coords.latitude,last.coords.longitude];
+ $("acc").textContent="±"+Math.round(last.coords.accuracy)+" 公尺";
+ const sp=last.coords.speed;$("spd").textContent=sp==null||isNaN(sp)?"—":Math.round(sp*3.6)+" 公里/時";
+ const nb=nearest(here);$("near").textContent=nb?`${nb.n}（${fmt(nb.d)}）`:"—";
+ const p=pos(target);if(!p){$("dist").textContent="下車站缺座標";return}
+ const d=dist(here,p);$("dist").textContent="還有 "+fmt(d);
+ if(!ringing&&Date.now()>snoozedUntil&&d<=+mode)ring(d);
+}
+
+function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch(e){}}
+function beep(){
+ if(!actx)return;const t=actx.currentTime;
+ for(let i=0;i<3;i++){const o=actx.createOscillator(),g=actx.createGain();o.type="square";o.frequency.value=i%2?1320:880;g.gain.setValueAtTime(0.0001,t+i*.25);g.gain.exponentialRampToValueAtTime(0.9,t+i*.25+.02);g.gain.exponentialRampToValueAtTime(0.0001,t+i*.25+.22);o.connect(g).connect(actx.destination);o.start(t+i*.25);o.stop(t+i*.25+.24)}
+}
+function ring(d){
+ ringing=true;unlockAudio();$("alarmD").textContent=`${target}，還有 ${fmt(d)}`;$("alarm").classList.add("show");
+ const go=()=>{beep();if(navigator.vibrate)navigator.vibrate([600,200,600])};go();beepTimer=setInterval(go,1100);
+}
+function silence(){ringing=false;clearInterval(beepTimer);beepTimer=null;if(navigator.vibrate)navigator.vibrate(0);$("alarm").classList.remove("show")}
+
+async function lockScreen(){
+ if(!("wakeLock" in navigator)){$("wl").textContent="不支援，請把自動鎖定調長";return}
+ try{wake=await navigator.wakeLock.request("screen");$("wl").textContent="開啟中";wake.addEventListener("release",()=>{wake=null;$("wl").textContent=watchId!=null?"被關掉，回到這頁會再開":"關閉"})}catch(e){$("wl").textContent="無法開啟"}
+}
+
+function startTrip(d){
+ const n=stopFor(d);
+ if(!("geolocation" in navigator)||!window.isSecureContext){say("這個瀏覽器拿不到定位。請用 https 網址開啟，並使用 Chrome 或 Safari。");return}
+ if(!pos(n)){say(`「${n}」還沒有位置。請先按「換下車站」在地圖上點一下它的位置。`);openPicker(d);return}
+ if(watchId!=null)stopTrip(true);
+ trip=d;target=n;unlockAudio();lockScreen();
+ $("dest").textContent=(BUS[n]?BUS[n]+" ":"")+n;$("dist").textContent="定位中…";$("track").classList.add("on");
+ watchId=navigator.geolocation.watchPosition(p=>{last=p;update()},e=>{say(e.code===1?"沒有拿到定位權限。請到瀏覽器設定允許這個網站使用位置。":"暫時抓不到定位，會持續重試。")},{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+ say((d==="out"?"去程":"回程")+"追蹤中，保持這頁開著、螢幕亮著。");
+ $("track").scrollIntoView({behavior:"smooth"});
+}
+function stopTrip(quiet){
+ if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null;last=null;
+ if(wake){wake.release().catch(()=>{});wake=null}
+ silence();$("track").classList.remove("on");if(!quiet)say("已停止追蹤。");
+}
+
+async function lookupOSM(){
+ const all=[...new Set([...R2088.out,...R2088.back,...EXTRA.back])].filter(n=>!KNOWN[n]&&!learned[n]&&!found[n]&&!custom[n]);
+ if(!all.length||store.get("osmTried",0)>Date.now()-864e5)return;
+ store.set("osmTried",Date.now());
+ const q="[out:json][timeout:25];("+all.map(n=>`node["highway"="bus_stop"]["name"="${n.replace(/"/g,'\\"')}"](${BBOX});`).join("")+");out;";
+ try{
+  const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}});
+  if(!r.ok)return;const j=await r.json();const acc={};
+  for(const e of j.elements||[]){const n=String(e.tags&&e.tags.name||"");if(!all.includes(n)||typeof e.lat!=="number")continue;(acc[n]=acc[n]||[]).push([e.lat,e.lon])}
+  for(const [n,ps] of Object.entries(acc)){if(n==="又一村"&&ps.length>2)continue;found[n]=[ps.reduce((s,p)=>s+p[0],0)/ps.length,ps.reduce((s,p)=>s+p[1],0)/ps.length]}
+  store.set("osm",found);renderTrips();if(pickDir)renderPicker();
+ }catch(e){}
+}
+
+$("goOut").addEventListener("click",()=>startTrip("out"));
+$("goBack").addEventListener("click",()=>startTrip("back"));
+document.querySelectorAll("[data-pick]").forEach(a=>{const f=()=>openPicker(a.dataset.pick);a.addEventListener("click",f);a.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();f()}})});
+$("stops").addEventListener("click",e=>{const li=e.target.closest("li[data-n]");if(!li)return;override[pickDir]={name:li.dataset.n,day:today()};store.set("override",override);renderPicker();say(`今天${pickDir==="out"?"去程":"回程"}改到「${li.dataset.n}」。`)});
+$("q").addEventListener("input",renderPicker);
+$("closePick").addEventListener("click",()=>{$("picker").hidden=true;pickDir=null});
+$("reset").addEventListener("click",()=>{delete override[pickDir];store.set("override",override);renderPicker();say("已恢復預設下車站。")});
+$("here").addEventListener("click",()=>{
+ if(!("geolocation" in navigator)){say("這個瀏覽器拿不到定位。");return}
+ const n=stopFor(pickDir);
+ navigator.geolocation.getCurrentPosition(p=>{custom[n]=[p.coords.latitude,p.coords.longitude];store.set("custom",custom);renderPicker();say(`已把「${n}」設在你現在的位置。`)},()=>say("拿不到目前位置。"),{enableHighAccuracy:true,timeout:20000});
+});
+$("learn").addEventListener("click",()=>{if(!last||!target)return;custom[target]=[last.coords.latitude,last.coords.longitude];store.set("custom",custom);renderTrips();say(`已記下「${target}」的位置，下次會用這裡。`)});
+$("stopBtn").addEventListener("click",()=>stopTrip(false));
+$("wakeBtn").addEventListener("click",()=>{silence();snoozedUntil=Date.now()+60000;say("鬧鈴已停，一分鐘內不再響。下車後記得按「停止追蹤」。")});
+$("modes").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.k;store.set("mode",mode);renderModes();update()});
+$("test").addEventListener("click",()=>{unlockAudio();beep();if(navigator.vibrate)navigator.vibrate([600,200,600]);say(navigator.vibrate?"有聽到聲音、感覺到震動就沒問題。":"有聽到聲音就沒問題（這個瀏覽器不支援震動）。")});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&watchId!=null&&!wake)lockScreen()});
+
+renderTrips();renderModes();lookupOSM();
+}
+</script>
+</body>
+</html>
